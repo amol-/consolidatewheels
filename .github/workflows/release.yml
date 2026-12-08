@@ -36,15 +36,22 @@ jobs:
         with:
           files: dist/*
 
+  # Publishes to PyPI via Trusted Publishing (OIDC), no API token needed.
+  # Before the first OIDC release works, configure a trusted publisher on
+  # PyPI (Project settings -> Publishing): owner "amol-", repository
+  # "consolidatewheels", workflow filename "release.yml", environment "pypi".
+  # The GitHub side also needs an environment named "pypi" (Settings ->
+  # Environments) for the environment claim to match.
   publish_pypi:
     needs: [build_dist]
     name: Publish to PyPI
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # required for OIDC trusted publishing
+    environment: pypi
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
