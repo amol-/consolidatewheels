@@ -84,10 +84,12 @@ def buildlibmap(wheeldirs: list[str]) -> dict[str, str]:
     this will usually signal that --exclude was forgotten for one or
     more libraries when invoking auditwheel.
 
-    Versioned libraries are mapped under their exact versioned name, so
-    libfoo.so.1.2.3 is not assumed to satisfy a dependency recorded as
-    libfoo.so.1. Recovering the shorter soname would mean reading it
-    from the library itself.
+    Versioned libraries are also mapped under their shorter version
+    names, so libfoo-<hash>.so.1.2.3 satisfies a dependency recorded as
+    libfoo.so.1.2 or libfoo.so.1. Other libraries usually link to the
+    shorter soname, and auditwheel does not keep the original one. A
+    shorter name is skipped when more than one embedded library could
+    provide it, or when it is an embedded library itself.
 
     A library auditwheel mangled twice, libfoo-aaaaaaaa-bbbbbbbb.so,
     demangles onto libfoo-aaaaaaaa.so, which is another embedded library
@@ -121,7 +123,29 @@ def buildlibmap(wheeldirs: list[str]) -> dict[str, str]:
                 )
             all_shared_objects[demangled_lib] = libpath.name
             seen_shared_objects[demangled_lib] = str(libpath)
-    return all_shared_objects
+    return {**_shorter_version_names(all_shared_objects), **all_shared_objects}
+
+
+def _shorter_version_names(mangling_map: dict[str, str]) -> dict[str, str]:
+    """Map the shorter version names of versioned libraries to their mangled name.
+
+    libfoo.so.1.2.3 gives libfoo.so.1.2 and libfoo.so.1. Names that more than
+    one library could provide are left out.
+    """
+    candidates = {}  # type: dict[str, set[str]]
+    for demangled_lib, mangled_lib in mangling_map.items():
+        stem, separator, version = demangled_lib.rpartition(".so.")
+        if not separator:
+            continue
+        parts = version.split(".")
+        for length in range(1, len(parts)):
+            shorter_name = f"{stem}.so.{'.'.join(parts[:length])}"
+            candidates.setdefault(shorter_name, set()).add(mangled_lib)
+    return {
+        shorter_name: mangled_libs.pop()
+        for shorter_name, mangled_libs in candidates.items()
+        if len(mangled_libs) == 1
+    }
 
 
 def _find_shared_objects(wheeldir: str) -> Iterator[pathlib.Path]:

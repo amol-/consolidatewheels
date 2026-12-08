@@ -45,7 +45,52 @@ def test_buildlibmap_versioned_library(tmpdir):
 
     mapping = consolidate_linux.buildlibmap([str(wheeldir)])
 
-    assert mapping == {"libfoo.so.1.2.3": "libfoo-3fac4b7b.so.1.2.3"}
+    assert mapping == {
+        "libfoo.so.1.2.3": "libfoo-3fac4b7b.so.1.2.3",
+        "libfoo.so.1.2": "libfoo-3fac4b7b.so.1.2.3",
+        "libfoo.so.1": "libfoo-3fac4b7b.so.1.2.3",
+    }
+
+
+def test_buildlibmap_shorter_soname(tmp_path):
+    # The consumer links to the soname libdolfinx.so.0.12, while the
+    # embedded file carries the full version.
+    libsdir = tmp_path / "package.libs"
+    libsdir.mkdir()
+    (libsdir / "libdolfinx-3fac4b7b.so.0.12.0.0").touch()
+
+    mapping = consolidate_linux.buildlibmap([str(tmp_path)])
+
+    assert mapping["libdolfinx.so.0.12"] == "libdolfinx-3fac4b7b.so.0.12.0.0"
+
+
+def test_buildlibmap_ambiguous_shorter_name(tmp_path):
+    # libfoo.so.1 could be either library, so it is not mapped.
+    libsdir = tmp_path / "package.libs"
+    libsdir.mkdir()
+    for name in ("libfoo-aaaaaaaa.so.1.2.3", "libfoo-bbbbbbbb.so.1.4.0"):
+        (libsdir / name).touch()
+
+    assert consolidate_linux.buildlibmap([str(tmp_path)]) == {
+        "libfoo.so.1.2.3": "libfoo-aaaaaaaa.so.1.2.3",
+        "libfoo.so.1.2": "libfoo-aaaaaaaa.so.1.2.3",
+        "libfoo.so.1.4.0": "libfoo-bbbbbbbb.so.1.4.0",
+        "libfoo.so.1.4": "libfoo-bbbbbbbb.so.1.4.0",
+    }
+
+
+def test_buildlibmap_shorter_name_is_embedded(tmp_path):
+    # An embedded libfoo.so.1 keeps its own mapping.
+    libsdir = tmp_path / "package.libs"
+    libsdir.mkdir()
+    for name in ("libfoo-aaaaaaaa.so.1.2.3", "libfoo-bbbbbbbb.so.1"):
+        (libsdir / name).touch()
+
+    assert consolidate_linux.buildlibmap([str(tmp_path)]) == {
+        "libfoo.so.1.2.3": "libfoo-aaaaaaaa.so.1.2.3",
+        "libfoo.so.1.2": "libfoo-aaaaaaaa.so.1.2.3",
+        "libfoo.so.1": "libfoo-bbbbbbbb.so.1",
+    }
 
 
 def test_buildlibmap_distinct_versions(tmp_path):
@@ -101,6 +146,8 @@ def test_buildlibmap_double_mangled_library(tmp_path):
 
     assert consolidate_linux.buildlibmap([str(tmp_path)]) == {
         "libgfortran.so.5.0.0": "libgfortran-040039e1.so.5.0.0",
+        "libgfortran.so.5.0": "libgfortran-040039e1.so.5.0.0",
+        "libgfortran.so.5": "libgfortran-040039e1.so.5.0.0",
     }
 
 
@@ -120,6 +167,8 @@ def test_buildlibmap_double_mangled_across_wheels(tmp_path):
     wheeldirs = [str(tmp_path / "wheela"), str(tmp_path / "wheelb")]
     assert consolidate_linux.buildlibmap(wheeldirs) == {
         "libgfortran.so.5.0.0": "libgfortran-040039e1.so.5.0.0",
+        "libgfortran.so.5.0": "libgfortran-040039e1.so.5.0.0",
+        "libgfortran.so.5": "libgfortran-040039e1.so.5.0.0",
     }
 
 
